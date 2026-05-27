@@ -81,7 +81,12 @@ class TuiSession {
       this.message = "process exited";
       runningLoop = false;
     });
-    this.server = this.createServer();
+    try {
+      this.server = this.createServer();
+    } catch (error) {
+      try { this.proc.kill(); } catch {}
+      throw error;
+    }
   }
 
   createServer(): http.Server {
@@ -101,10 +106,18 @@ class TuiSession {
           this.message = String(body.message ?? "");
           return sendJson(res, this.fullState());
         }
+        if (req.method === "POST" && url.pathname === "/api/shutdown") {
+          sendJson(res, { ok: true });
+          setTimeout(() => this.dispose(), 10);
+          return;
+        }
         send(res, 404, "not found", "text/plain");
       } catch (error) {
         send(res, 500, error instanceof Error ? error.message : String(error), "text/plain");
       }
+    });
+    server.on("error", (error) => {
+      this.message = error instanceof Error ? error.message : String(error);
     });
     server.listen(this.port, "127.0.0.1");
     return server;
@@ -236,10 +249,14 @@ export default function(pi: ExtensionAPI) {
   });
 
   pi.registerCommand("tui-stop", {
-    description: "Stop the running TUI app/server.",
-    handler: async (_args, ctx) => {
+    description: "Stop the running TUI app/server. Usage: /tui-stop [--port 7777]",
+    handler: async (args, ctx) => {
+      const argv = parseArgs(args || "");
+      const portIndex = argv.indexOf("--port");
+      const port = portIndex >= 0 ? Number(argv[portIndex + 1]) : DEFAULT_PORT;
       stopTui();
-      ctx.ui.notify("TUI driver stopped", "info");
+      await stopExternalServer(port).catch(() => undefined);
+      ctx.ui.notify(`TUI driver stopped on port ${port}`, "info");
     },
   });
 
@@ -260,7 +277,15 @@ export default function(pi: ExtensionAPI) {
 }
 
 async function runTuiCommand(args: string, ctx: any) {
-  const argv = parseArgs(args);
+  try {
+    const result = await startTui(parseArgs(args));
+    ctx.ui.notify(result.message, "info");
+  } catch (error) {
+    ctx.ui.notify(startErrorMessage(error), "error");
+  }
+}
+
+async function startTui(argv: string[]) {
   let port = DEFAULT_PORT, cols = DEFAULT_COLS, rows = DEFAULT_ROWS;
   const cmd: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -269,21 +294,36 @@ async function runTuiCommand(args: string, ctx: any) {
     else if (argv[i] === "--rows") rows = Number(argv[++i]);
     else cmd.push(argv[i]);
   }
-  if (!cmd.length) { ctx.ui.notify("Missing command, e.g. /tui-run nethack", "error"); return; }
-  session?.dispose();
+  if (!cmd.length) throw new Error("Missing command, e.g. /tui-run nethack");
+  if (session) session.dispose();
+  else await stopExternalServer(port).catch(() => undefined);
   try {
     session = new TuiSession(cmd[0], cmd.slice(1), port, cols, rows);
   } catch (error) {
     session = null;
     runningLoop = false;
-    const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`Failed to start TUI app: ${message}. If this says posix_spawnp failed, run from the repo root: npm run build`, "error");
-    return;
+    throw error;
   }
   serverUrl = `http://127.0.0.1:${port}`;
   runningLoop = true; turnInFlight = false; pendingPrompt = false; maxTurns = undefined;
-  ctx.ui.notify(`TUI app running at ${serverUrl}`, "info");
   scheduleTurn();
+  return { message: `TUI app running at ${serverUrl}`, port, cols, rows, command: cmd };
+}
+
+function startErrorMessage(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return `Failed to start TUI app: ${message}. If this says EADDRINUSE, run /tui-stop --port 7777 or choose --port 7778. If this says posix_spawnp failed, run from the repo root: npm run build`;
+}
+
+async function stopExternalServer(port: number) {
+  const url = `http://127.0.0.1:${port}/api/shutdown`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 500);
+  try {
+    await fetch(url, { method: "POST", signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function stopTui() {
@@ -295,6 +335,42 @@ function stopTui() {
 }
 
 function registerTools(pi: ExtensionAPI) {
+  pi.registerTool({
+    name: "tui_run",
+    label: "TUI Run",
+    description: "Start/replace the running TUI application and begin autonomous driving. Prefer command/args over commandLine when possible.",
+    parameters: Type.Object({
+      command: Type.Optional(Type.String({ description: "Executable to run, e.g. nethack or ssh" })),
+      args: Type.Optional(Type.Array(Type.String(), { description: "Arguments for the executable" })),
+      commandLine: Type.Optional(Type.String({ description: "Shell-like command line, e.g. 'ssh -tt host app'" })),
+      port: Type.Optional(Type.Number({ minimum: 1, maximum: 65535 })),
+      cols: Type.Optional(Type.Number({ minimum: 20, maximum: 400 })),
+      rows: Type.Optional(Type.Number({ minimum: 5, maximum: 200 })),
+    }),
+    async execute(_id, params) {
+      const argv = params.commandLine ? parseArgs(params.commandLine) : [params.command, ...(params.args ?? [])].filter(Boolean) as string[];
+      if (params.port !== undefined) argv.unshift("--port", String(params.port));
+      if (params.cols !== undefined) argv.unshift("--cols", String(params.cols));
+      if (params.rows !== undefined) argv.unshift("--rows", String(params.rows));
+      const result = await startTui(argv);
+      return { content: [{ type: "text", text: result.message }], details: result };
+    },
+  });
+
+  pi.registerTool({
+    name: "tui_stop",
+    label: "TUI Stop",
+    description: "Stop the running TUI application/server, including an orphaned server on the given port.",
+    parameters: Type.Object({ port: Type.Optional(Type.Number({ minimum: 1, maximum: 65535 })) }),
+    async execute(_id, params) {
+      const port = params.port ?? DEFAULT_PORT;
+      stopTui();
+      await stopExternalServer(port).catch(() => undefined);
+      const text = `TUI driver stopped on port ${port}`;
+      return { content: [{ type: "text", text }], details: { port, stopped: true } };
+    },
+  });
+
   pi.registerTool({ name: "tui_observe", label: "TUI Observe", description: "Fetch the latest frame from the running TUI app.", parameters: Type.Object({}), async execute() { const s = await state(); return { content: [{ type: "text", text: s.screen }], details: compact(s) }; } });
   pi.registerTool({ name: "tui_press_key", label: "TUI Press Key", description: "Send one key. Examples: Enter, Escape, ArrowDown, Down, Numpad2, KP2, or a literal character.", parameters: Type.Object({ key: Type.String(), goal: Type.Optional(Type.String()), narration: Type.Optional(Type.String()) }), async execute(_id, p) { const s = await command({ type: "press_key", key: p.key }, p.goal, p.narration); return { content: [{ type: "text", text: s.screen }], details: compact(s) }; } });
   pi.registerTool({ name: "tui_press_sequence", label: "TUI Press Sequence", description: "Send a short sequence of keys.", parameters: Type.Object({ keys: Type.Array(Type.String(), { maxItems: 16 }), goal: Type.Optional(Type.String()), narration: Type.Optional(Type.String()) }), async execute(_id, p) { const s = await command({ type: "press_sequence", keys: p.keys }, p.goal, p.narration); return { content: [{ type: "text", text: s.screen }], details: compact(s) }; } });

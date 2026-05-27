@@ -42,6 +42,17 @@ Open the overlay:
 http://127.0.0.1:7777
 ```
 
+Tools registered for agents:
+
+- `tui_run`
+- `tui_stop`
+- `tui_observe`
+- `tui_press_key`
+- `tui_press_sequence`
+- `tui_wait`
+- `tui_narrate`
+- `tui_noop`
+
 The project-local shim at `.pi/extensions/pi-tui/index.ts` loads `pi-tui/index.ts`, so Pi auto-discovers it when started from the repo root.
 
 ### `pi-obs`
@@ -89,6 +100,7 @@ Commands inside Pi:
 ```txt
 /gui-screenshot [App Name]
 /gui-apps
+/gui-click <x> <y>
 ```
 
 Tools registered for agents:
@@ -96,9 +108,14 @@ Tools registered for agents:
 - `gui_screenshot`
 - `gui_foreground_app`
 - `gui_list_apps`
+- `gui_move_mouse`
+- `gui_click`
+- `gui_drag`
+- `gui_type_text`
+- `gui_press_key`
 - `gui_capture_series`
 
-Captures are written to `gui-captures/` and ignored by git.
+Captures are written to `gui-captures/` and ignored by git. GUI control uses macOS CoreGraphics/System Events and requires Accessibility permission for your terminal/Pi app.
 
 The project-local shim at `.pi/extensions/pi-gui/index.ts` loads `pi-gui/index.ts`.
 
