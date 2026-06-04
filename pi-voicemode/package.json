@@ -1,0 +1,16 @@
+{
+  "name": "pi-voicemode",
+  "private": true,
+  "type": "module",
+  "description": "A minimal pi.dev extension that turns spoken phrases into Pi user messages.",
+  "dependencies": {},
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "scripts": {
+    "build": "node -e \"import('./index.ts').then(()=>console.log('pi-voicemode build ok'))\"",
+    "check": "node -e \"import('./index.ts').then(()=>console.log('pi-voicemode import ok'))\""
+  }
+}

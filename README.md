@@ -119,6 +119,24 @@ Captures are written to `gui-captures/` and ignored by git. GUI control uses mac
 
 The project-local shim at `.pi/extensions/pi-gui/index.ts` loads `pi-gui/index.ts`.
 
+### `pi-voicemode`
+
+A minimal macOS voice input extension. It starts a background Parakeet audio server, records utterances, transcribes them locally, and sends each voice command to Pi as a normal user message.
+
+Commands inside Pi:
+
+```txt
+/voicemode-start    # start continuous listening
+/voicemode-stop     # stop listening
+/voicemode-status   # show status
+```
+
+The first run may build/download Parakeet assets. macOS may prompt for Microphone permission the first time it starts.
+
+Inspired by Kit Langton's [Hex](https://github.com/kitlangton/hex), especially its record-then-transcribe architecture and Parakeet/FluidAudio integration.
+
+The project-local shim at `.pi/extensions/pi-voicemode/index.ts` loads `pi-voicemode/index.ts`.
+
 ## Workspace commands
 
 ```sh

@@ -5,7 +5,8 @@
   "workspaces": [
     "pi-tui",
     "pi-obs",
-    "pi-gui"
+    "pi-gui",
+    "pi-voicemode"
   ],
   "scripts": {
     "build": "npm --workspaces run build",
