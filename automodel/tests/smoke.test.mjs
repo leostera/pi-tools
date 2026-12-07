@@ -12,11 +12,11 @@ test("package declares extension-only pi resources", () => {
 });
 
 test("package metadata points at pi-model-fallback", () => {
-  assert.equal(packageJson.name, "@leostera/pi-model-fallback");
+  assert.equal(packageJson.name, "@leostera/automodel");
   assert.equal(packageJson.private, true);
   assert.ok(packageJson.keywords.includes("pi-package"));
   assert.match(packageJson.repository.url, /leostera\/pi-tools/);
-  assert.equal(packageJson.repository.directory, "pi-model-fallback");
+  assert.equal(packageJson.repository.directory, "automodel");
 });
 
 test("package uses public publish config", () => {

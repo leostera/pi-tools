@@ -19,7 +19,7 @@ async function sharedProject(t) {
   t.after(() => rm(cwd, { recursive: true, force: true }));
   const root = join(cwd, ".pi", "model-fallback");
   await mkdir(root, { recursive: true });
-  await writeFile(join(cwd, ".pi", "settings.json"), JSON.stringify({ packages: ["pi-model-fallback"] }));
+  await writeFile(join(cwd, ".pi", "settings.json"), JSON.stringify({ packages: ["automodel"] }));
   await writeFile(join(root, "config.json"), JSON.stringify({ version: 1, enabled: true, autoRetry: true,
     rules: [{ matchProviders: ["fixture"], statuses: [503], cooldownMs: 60000,
       fallback: source("backup") }] }));

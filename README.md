@@ -10,11 +10,11 @@ Search the web, check sources, fetch content, and retrieve stored results using 
 
 See [installation and migration](pi-web-access/FORK.md).
 
-### `pi-model-fallback`
+### `automodel`
 
 Budget-aware **Auto** routing: preserve weekly OpenAI allowance, keep strong-model failure chains, and optionally delegate bounded text tasks to vLLM or LM Studio without giving the local model tools or conversation history.
 
-See [the setup and routing guide](pi-model-fallback/docs/routing.md).
+See [the setup and routing guide](automodel/docs/routing.md).
 
 ### `pi-tui`
 

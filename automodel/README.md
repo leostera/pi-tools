@@ -1,6 +1,8 @@
-# pi-model-fallback — leostera fork
+# automodel
 
-Budget-aware Auto routing and optional tool-free local delegation for Pi. **This fork requires Pi 1.5+.**
+Budget-aware model routing with exhaustive provider failover for Pi. Select **`pi-tools/automodel`**; the footer shows **`(auto:<provider>) <model>`**. **Requires Pi 1.5+.**
+
+See [migration notes](MIGRATION.md) for the package rename. Existing configuration and cooldowns stay in place. Local delegation remains optional and is not enabled by installation.
 
 Start with [the routing guide](docs/routing.md) for installation, weekly reserves, Auto selection, and LM Studio/vLLM setup. [UPSTREAM.md](UPSTREAM.md) records the source and retained MIT license.
 

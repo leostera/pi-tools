@@ -1,8 +1,8 @@
 {
-  "name": "@leostera/pi-model-fallback",
+  "name": "@leostera/automodel",
   "private": true,
   "version": "0.6.4",
-  "description": "Pi extension that switches to a fallback model after provider failures such as 429 rate limits.",
+  "description": "Budget-aware model routing with exhaustive provider failover and a physical-model footer.",
   "type": "module",
   "license": "MIT",
   "author": "Keisu",
@@ -16,12 +16,12 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/leostera/pi-tools.git",
-    "directory": "pi-model-fallback"
+    "directory": "automodel"
   },
   "bugs": {
     "url": "https://github.com/leostera/pi-tools/issues"
   },
-  "homepage": "https://github.com/leostera/pi-tools/tree/main/pi-model-fallback",
+  "homepage": "https://github.com/leostera/pi-tools/tree/main/automodel",
   "files": [
     "extensions/",
     "lib/",
@@ -29,6 +29,7 @@
     "README.md",
     "LICENSE",
     "UPSTREAM.md",
+    "MIGRATION.md",
     "CHANGELOG.md"
   ],
   "scripts": {

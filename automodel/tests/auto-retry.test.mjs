@@ -19,7 +19,7 @@ async function createHarness({ rules = [rule(SOURCE, FALLBACK)], autoRetry = tru
   const cwd = await mkdtemp(join(tmpdir(), "pi-model-fallback-boundary-"));
   const root = join(cwd, ".pi", "model-fallback");
   await mkdir(root, { recursive: true });
-  await writeFile(join(cwd, ".pi", "settings.json"), JSON.stringify({ packages: ["pi-model-fallback"] }));
+  await writeFile(join(cwd, ".pi", "settings.json"), JSON.stringify({ packages: ["automodel"] }));
   await writeFile(join(root, "config.json"), JSON.stringify({ version: 1, enabled, autoRetry, ...configExtra, rules }));
   if (stateFileContents !== undefined) await writeFile(join(root, "state.json"), stateFileContents);
   else if (preselect) await writeFile(join(root, "state.json"), JSON.stringify({ version: 1, entries: [{ source: SOURCE, fallback: FALLBACK, status: 429, until: new Date(Date.now() + 3600000).toISOString(), createdAt: new Date().toISOString() }] }));

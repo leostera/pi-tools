@@ -2,9 +2,9 @@ name: Model routing
 
 on:
   push:
-    paths: ['pi-model-fallback/**', 'package.json', 'package-lock.json', '.github/workflows/model-routing.yml']
+    paths: ['automodel/**', 'package.json', 'package-lock.json', '.github/workflows/model-routing.yml']
   pull_request:
-    paths: ['pi-model-fallback/**', 'package.json', 'package-lock.json', '.github/workflows/model-routing.yml']
+    paths: ['automodel/**', 'package.json', 'package-lock.json', '.github/workflows/model-routing.yml']
 
 permissions:
   contents: read
@@ -19,4 +19,4 @@ jobs:
           node-version: '26'
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run ci --workspace @leostera/pi-model-fallback
+      - run: npm run ci --workspace @leostera/automodel

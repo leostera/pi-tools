@@ -11,7 +11,7 @@ export interface WeeklyBudgetConfig {
 
 export interface RoutingOptions {
   thinkingLevel?: ThinkingLevel;
-  auto?: { primary: ModelRef };
+  auto?: { primary: ModelRef; fallbacks?: ModelRef[] };
   weeklyBudget?: WeeklyBudgetConfig;
   localModel?: ModelRef;
 }
@@ -27,7 +27,17 @@ export function readRoutingOptions(value: Record<string, unknown>): RoutingOptio
   }
   if (value.auto !== undefined) {
     if (!isRecord(value.auto)) throw new Error("auto must be an object.");
-    options.auto = { primary: readModelRef(value.auto.primary, "auto.primary") };
+    const primary = readModelRef(value.auto.primary, "auto.primary");
+    options.auto = { primary };
+    if (value.auto.fallbacks !== undefined) {
+      if (!Array.isArray(value.auto.fallbacks)) throw new Error("auto.fallbacks must be an ordered array of models.");
+      const fallbacks = value.auto.fallbacks.map((model, index) => readModelRef(model, `auto.fallbacks[${index}]`));
+      const models = [primary, ...fallbacks];
+      if (models.some((model, index) => models.slice(0, index).some(previous => sameModel(model, previous)))) {
+        throw new Error("auto.primary and auto.fallbacks must name distinct models.");
+      }
+      options.auto.fallbacks = fallbacks;
+    }
   }
   if (value.weeklyBudget !== undefined) options.weeklyBudget = readWeeklyBudget(value.weeklyBudget);
   if (value.localModel !== undefined) options.localModel = readModelRef(value.localModel, "localModel");

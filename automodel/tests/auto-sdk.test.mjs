@@ -24,7 +24,7 @@ const rule = (source, fallback) => ({ matchModels: [source], statuses: [429, 503
 const failure = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "HTTP 429 provider unavailable" });
 const token = "fixture." + Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "fixture-account" } })).toString("base64url") + ".fixture";
 
-async function fixture(t, { primary = astra, physical = false, used = 10, localEnabled = false, customTools = [], rules = [rule(opus, grok), rule(grok, astra)], enabled = true, usageResponse } = {}) {
+async function fixture(t, { primary = astra, fallbacks, physical = false, used = 10, localEnabled = false, customTools = [], rules = [rule(opus, grok), rule(grok, astra)], enabled = true, usageResponse } = {}) {
   let observedUsed = used;
   let usageCalls = 0;
   const originalFetch = globalThis.fetch;
@@ -51,7 +51,7 @@ async function fixture(t, { primary = astra, physical = false, used = 10, localE
   const root = join(sandbox, "model-fallback");
   await mkdir(root, { recursive: true });
   const config = {
-    version: 1, enabled, autoRetry: true, thinkingLevel: "high", auto: { primary },
+    version: 1, enabled, autoRetry: true, thinkingLevel: "high", auto: { primary, ...(fallbacks === undefined ? {} : { fallbacks }) },
     rules, weeklyBudget: { matchModels: [astra], fallback: sol, minRemainingPercent: 50, pace: { reservePercent: 10, tolerancePercent: 5 } },
     ...(localEnabled ? { localModel: local } : {}),
   };
@@ -71,13 +71,23 @@ async function fixture(t, { primary = astra, physical = false, used = 10, localE
   const { session } = await createAgentSession({ cwd: sandbox, agentDir: sandbox, modelRuntime: runtime, model: source,
     thinkingLevel: "high", settingsManager: settings, sessionManager: manager, resourceLoader: loader,
     tools: [...customTools.map(tool => tool.name), ...(localEnabled ? ["local_task"] : [])], customTools });
-  const errors = [], notifications = [];
+  const errors = [], notifications = [], footerFrames = [];
+  let footer;
   await session.bindExtensions({ mode: "tui", uiContext: {
     onTerminalInput() { return () => {}; },
+    setFooter(factory) {
+      footer?.dispose();
+      footer = factory?.({ requestRender() { footerFrames.push(footer.render(160)[1]); } },
+        { fg(_color, text) { return text; } }, {
+          onBranchChange() { return () => {}; }, getGitBranch() { return "main"; },
+          getExtensionStatuses() { return new Map(); }, getAvailableProviderCount() { return 1; },
+        });
+      if (footer) footerFrames.push(footer.render(160)[1]);
+    },
     notify(message) { notifications.push(message); }, setStatus() {},
   }, onError: error => errors.push(error) });
   if (!physical) {
-    const auto = runtime.getModel("pi-tools", "auto");
+    const auto = runtime.getModel("pi-tools", "automodel");
     assert.ok(auto, "native virtual model was registered");
     await session.setModel(auto);
   }
@@ -87,7 +97,8 @@ async function fixture(t, { primary = astra, physical = false, used = 10, localE
     session.dispose();
     assert.deepEqual(errors, []);
   });
-  return { session, runtime, manager, config, providers, notifications, root,
+  return { session, runtime, manager, config, providers, notifications, footerFrames, root,
+    get footer() { return footer; },
     setUsed(value) { observedUsed = value; }, get usageCalls() { return usageCalls; } };
 }
 
@@ -99,7 +110,7 @@ test("real SDK routes healthy Auto to Astra at high without changing virtual sel
   }]);
   await h.session.prompt("Solve the task.");
   assert.equal(h.session.model.provider, "pi-tools");
-  assert.equal(h.session.model.id, "auto");
+  assert.equal(h.session.model.id, "automodel");
   assert.equal(h.session.messages.at(-1).model, "astra");
   assert.equal(h.session.messages.at(-1).thinkingLevel, "high");
   assert.equal(options.reasoning, "high");
@@ -112,7 +123,7 @@ test("real SDK downgrades before inference when allowance is below the floor", a
     assert.equal(model.id, "sol"); assert.equal(opts.reasoning, "high"); return fauxAssistantMessage("protected");
   }]);
   await h.session.prompt("Do not spend the reserve.");
-  assert.equal(h.session.model.id, "auto");
+  assert.equal(h.session.model.id, "automodel");
   assert.equal(h.session.messages.at(-1).model, "sol");
   assert.equal(h.providers[2].state.callCount, 1);
 });
@@ -140,7 +151,7 @@ test("Auto cascades Opus → Grok → budget-protected Sol and preserves complet
     return fauxAssistantMessage("continued once");
   }]);
   await h.session.prompt("Write once and continue.");
-  assert.equal(h.session.model.id, "auto");
+  assert.equal(h.session.model.id, "automodel");
   assert.equal(h.providers[0].state.callCount, 2);
   assert.equal(h.providers[1].state.callCount, 1);
   assert.equal(h.providers[2].state.callCount, 1);
@@ -158,7 +169,7 @@ test("Auto honors chained persistent cooldowns on the next user request", async 
   await h.session.prompt("Second request.");
   assert.equal(h.providers[0].state.callCount, 1);
   assert.equal(h.providers[1].state.callCount, 2);
-  assert.equal(h.session.model.id, "auto");
+  assert.equal(h.session.model.id, "automodel");
 });
 
 test("reset clears cooldowns without replacing the Auto selection", async (t) => {
@@ -168,7 +179,7 @@ test("reset clears cooldowns without replacing the Auto selection", async (t) =>
   await h.session.prompt("Fail over.");
   const runner = h.session.extensionRunner;
   await runner.getCommand("model-fallback:reset").handler("", runner.createCommandContext());
-  assert.equal(h.session.model.id, "auto");
+  assert.equal(h.session.model.id, "automodel");
   await h.session.prompt("Try primary after reset.");
   assert.equal(h.providers[0].state.callCount, 2);
   assert.equal(h.session.messages.at(-1).model, "opus");
@@ -202,7 +213,7 @@ test("Auto rechecks budget after tools, before the next inference", async (t) =>
   ]);
   await h.session.prompt("Watch the allowance while working.");
   assert.deepEqual(models, ["astra", "sol"]);
-  assert.equal(h.session.model.id, "auto");
+  assert.equal(h.session.model.id, "automodel");
   assert.equal(h.usageCalls, 1, "fresh transport observation is sufficient");
 });
 
@@ -239,6 +250,75 @@ test("budget/error cycles fail without another inference", async (t) => {
   h.providers[2].setResponses([failure()]);
   await h.session.prompt("Never loop through the budget fallback.");
   assert.equal(h.providers[2].state.callCount, 1);
+  assert.equal(h.session.messages.at(-1).stopReason, "error");
+});
+
+test("ordered Auto exhausts A → B → C → D across providers, including opaque and auth failures", async t => {
+  const h = await fixture(t, { primary: opus, fallbacks: [grok, astra, sol] });
+  h.providers[0].setResponses([fauxAssistantMessage("", { stopReason: "error", errorMessage: "opaque vendor failure" })]);
+  h.providers[1].setResponses([fauxAssistantMessage("", { stopReason: "error", errorMessage: "HTTP 401 invalid credentials" })]);
+  const called = [];
+  h.providers[2].setResponses([
+    (_ctx, opts, _state, model) => { called.push(model.id); assert.equal(opts.reasoning, "high"); return failure(); },
+    (_ctx, opts, _state, model) => { called.push(model.id); assert.equal(opts.reasoning, "high"); return fauxAssistantMessage("D succeeded"); },
+  ]);
+  await h.session.prompt("Try the full configured list.");
+  assert.equal(h.providers[0].state.callCount, 1);
+  assert.equal(h.providers[1].state.callCount, 1);
+  assert.deepEqual(called, ["astra", "sol"]);
+  assert.equal(h.session.messages.at(-1).content[0].text, "D succeeded");
+  assert.equal(h.session.model.id, "automodel");
+  for (const model of [opus, grok, astra, sol]) {
+    assert.ok(h.footerFrames.some(line => line.endsWith(`(auto:${model.provider}) ${model.model}`)), JSON.stringify(h.footerFrames));
+  }
+});
+
+test("switching away from Auto restores the built-in footer", async t => {
+  const h = await fixture(t);
+  assert.ok(h.footer);
+  await h.session.setModel(h.runtime.getModel(astra.provider, astra.model));
+  assert.equal(h.footer, undefined);
+});
+
+test("ordered Auto surfaces the final failure after every eligible target fails once", async t => {
+  const h = await fixture(t, { primary: opus, fallbacks: [grok, astra, sol] });
+  h.providers[0].setResponses([failure()]);
+  h.providers[1].setResponses([failure()]);
+  h.providers[2].setResponses([failure(), failure()]);
+  await h.session.prompt("All four are down.");
+  assert.deepEqual(h.providers.map(provider => provider.state.callCount), [1, 1, 2, 0]);
+  assert.equal(h.session.messages.at(-1).stopReason, "error");
+  assert.ok(h.notifications.some(message => message.includes("exhausted")));
+});
+
+test("ordered Auto skips targets with no configured auth, including the primary", async t => {
+  const h = await fixture(t, { primary: opus, fallbacks: [grok, astra, sol] });
+  const original = h.runtime.hasConfiguredAuth.bind(h.runtime);
+  h.runtime.hasConfiguredAuth = provider => [opus.provider, grok.provider].includes(provider) ? false : original(provider);
+  h.providers[2].setResponses([fauxAssistantMessage("C succeeds")]);
+  await h.session.prompt("Skip unavailable providers.");
+  assert.deepEqual(h.providers.map(provider => provider.state.callCount), [0, 0, 1, 0]);
+  assert.equal(h.session.messages.at(-1).model, "astra");
+});
+
+test("ordered Auto skips a missing model and does not stop at the broken link", async t => {
+  const h = await fixture(t, { primary: opus, fallbacks: [{ provider: "missing", model: "missing" }, astra, sol] });
+  h.providers[0].setResponses([failure()]);
+  h.providers[2].setResponses([failure(), fauxAssistantMessage("D succeeds")]);
+  await h.session.prompt("A broken link must not stop the cascade.");
+  assert.equal(h.providers[2].state.callCount, 2);
+  assert.equal(h.session.messages.at(-1).model, "sol");
+});
+
+test("ordered Auto never dispatches budget-blocked Astra or retries failed Sol", async t => {
+  const h = await fixture(t, { primary: opus, fallbacks: [grok, astra, sol], used: 70 });
+  h.providers[0].setResponses([failure()]);
+  h.providers[1].setResponses([failure()]);
+  h.providers[2].setResponses([(_ctx, _opts, _state, model) => {
+    assert.equal(model.id, "sol"); return failure();
+  }]);
+  await h.session.prompt("Protect the reserve while exhausting eligible targets.");
+  assert.deepEqual(h.providers.map(provider => provider.state.callCount), [1, 1, 1, 0]);
   assert.equal(h.session.messages.at(-1).stopReason, "error");
 });
 
@@ -295,7 +375,7 @@ test("SDK local delegation sends only the explicit text, with no tools or contro
   await h.session.prompt("private user history: extract the supplied error with local_task.");
   assert.equal(h.providers[0].state.callCount, 2);
   assert.equal(h.providers[3].state.callCount, 1, JSON.stringify(h.session.messages));
-  assert.equal(h.session.model.id, "auto");
+  assert.equal(h.session.model.id, "automodel");
 });
 
 test("aborting a pending weekly usage request cannot start a physical inference", async (t) => {

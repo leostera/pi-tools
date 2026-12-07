@@ -32,6 +32,8 @@ import { isRecord } from "../lib/internal.ts";
 import { modelFallbackPaths, readConfig, writeConfig, type ModelFallbackPaths } from "../lib/storage.js";
 
 import { isAutoModel, registerAutoRouter } from "../lib/auto-router.ts";
+import { autoChain, nextAvailableAutoModel } from "../lib/auto-chain.ts";
+import { createAutoFooter } from "../lib/auto-footer.ts";
 import { budgetLabel, budgetRoute } from "../lib/budget-routing.ts";
 import { OpenAIUsage } from "../lib/openai-usage.ts";
 import { registerLocalTask } from "../lib/local-task.ts";
@@ -65,10 +67,16 @@ export default function modelFallback(pi: ExtensionAPI) {
   let pendingFailure: { source: ModelRef; status: number; reason?: string; transient: boolean; entryId: string; headers: Record<string, string> } | undefined;
 
   const usage = new OpenAIUsage();
+  const autoFooter = createAutoFooter(pi);
   let lastAutoModel: ModelRef | undefined;
   const autoRouter = registerAutoRouter(pi, {
     config: loadConfig, state: loadState, usage,
-    dispatched(model) { lastAutoModel = model; visitedFallbackKeys.add(modelRefKey(model)); },
+    tried: () => visitedFallbackKeys,
+    dispatched(model, ctx) {
+      lastAutoModel = model;
+      visitedFallbackKeys.add(modelRefKey(model));
+      autoFooter.show(ctx, model);
+    },
     probe(model) { probeSource = model; },
   });
   registerLocalTask(pi, loadConfig);
@@ -86,7 +94,7 @@ export default function modelFallback(pi: ExtensionAPI) {
     autoRouter.clear();
   }
 
-  pi.on("session_start", (_event, ctx) => {
+  pi.on("session_start", async (_event, ctx) => {
     removeTerminalListener?.();
     if (ctx.mode === "tui") {
       removeTerminalListener = ctx.ui.onTerminalInput((data) => {
@@ -95,12 +103,14 @@ export default function modelFallback(pi: ExtensionAPI) {
         return undefined;
       });
     }
+    if (isAutoModel(ctx.model)) await restoreAutoFooter(ctx);
   });
   pi.on("ui_prompt_start", () => { uiPromptOpen = true; });
   pi.on("ui_prompt_end", () => { uiPromptOpen = false; });
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", (_event, ctx) => {
     cancelFallback();
     usage.clear();
+    autoFooter.clear(ctx);
     removeTerminalListener?.();
     removeTerminalListener = undefined;
   });
@@ -136,6 +146,22 @@ export default function modelFallback(pi: ExtensionAPI) {
       return undefined;
     }
   }
+
+  async function restoreAutoFooter(ctx: ExtensionContext): Promise<void> {
+    if (!isAutoModel(ctx.model)) { autoFooter.clear(ctx); return; }
+    const entries = ctx.sessionManager.getBranch();
+    for (let index = entries.length - 1; index >= 0; index--) {
+      const entry = entries[index];
+      if (entry.type === "message" && entry.message.role === "assistant" && entry.message.provider !== "pi-tools") {
+        autoFooter.show(ctx, { provider: entry.message.provider, model: entry.message.model });
+        return;
+      }
+    }
+    const loaded = config ?? await loadConfig(ctx);
+    if (loaded?.auto) autoFooter.show(ctx, loaded.auto.primary);
+  }
+
+  pi.on("session_tree", async (_event, ctx) => { await restoreAutoFooter(ctx); });
 
   function updateStatus(ctx: ExtensionContext): void {
     ctx.ui.setStatus(STATUS_KEY, activeFallbackKey ? `fallback:${activeFallbackKey}` : undefined);
@@ -199,7 +225,17 @@ export default function modelFallback(pi: ExtensionAPI) {
   async function persistFailure(source: ModelRef, status: number, headers: Record<string, string>, ctx: ExtensionContext, isCancelled: () => boolean, reason?: string, transient = false): Promise<boolean> {
     const loaded = config ?? (await loadConfig(ctx));
     if (!loaded) return false;
-    const match = findFallback(loaded, { provider: source.provider, id: source.model }, status, reason);
+    let match = findFallback(loaded, { provider: source.provider, id: source.model }, status, reason);
+    if (isAutoModel(ctx.model) && autoChain(loaded)) {
+      if (!loaded.enabled) return false;
+      const target = nextAvailableAutoModel(loaded, source, visitedFallbackKeys, ctx);
+      if (!target) {
+        ctx.ui.notify("Auto exhausted all eligible configured models/providers.", "warning");
+        return false;
+      }
+      // Explicit Auto order applies to all provider errors; physical selections keep rule filters.
+      match = { fallback: target, rule: { ...match?.rule, name: "auto-chain", fallback: target } };
+    }
     if (!match) return false;
 
     const route = isAutoModel(ctx.model) ? { target: match.fallback } : await budgetRoute(match.fallback, loaded, usage, ctx, ctx.signal);
@@ -235,7 +271,7 @@ export default function modelFallback(pi: ExtensionAPI) {
     activeFallbackKey = fallbackKey;
     visitedFallbackKeys = new Set(prevVisited);
     visitedFallbackKeys.add(sourceKey);
-    visitedFallbackKeys.add(fallbackKey);
+    if (!isAutoModel(ctx.model)) visitedFallbackKeys.add(fallbackKey);
     lastFallbackReason = `${status} from ${sourceKey}${reason ? ` (${reason})` : ""}${transient ? " (transient)" : ""}; persistent until ${until}`;
     updateStatus(ctx);
 
@@ -318,6 +354,7 @@ export default function modelFallback(pi: ExtensionAPI) {
   });
 
   pi.on("model_select", async (event, ctx) => {
+    await restoreAutoFooter(ctx);
     if (modelKey(event.model) !== activeFallbackKey) {
       cancelFallback();
       activeFallbackKey = undefined;
@@ -368,7 +405,8 @@ export default function modelFallback(pi: ExtensionAPI) {
     }
     const observed = response?.modelKey === modelRefKey(source) ? response : undefined;
     const errorText = message.errorMessage ?? "";
-    const status = parseStatusFromErrorMessage(errorText, observed?.status) ?? observed?.status;
+    const status = parseStatusFromErrorMessage(errorText, observed?.status) ?? observed?.status ??
+      (isAutoModel(ctx.model) && config && autoChain(config) && message.stopReason === "error" ? 503 : undefined);
     if (status !== undefined) {
       pendingFailure = { source, status, reason: parseReasonFromErrorMessage(errorText),
         transient: isTransientRateLimit(status, errorText),
@@ -552,14 +590,14 @@ function projectSettingsIncludesThisPackage(projectSettingsPath: string): boolea
 function packageEntryMatchesThisPackage(entry: unknown, settingsDir: string): boolean {
   const source = typeof entry === "string" ? entry : isRecord(entry) && typeof entry.source === "string" ? entry.source : undefined;
   if (!source) return false;
-  if (source.includes("pi-model-fallback")) return true;
+  if (source.includes("automodel")) return true;
   return resolve(settingsDir, source) === resolve(PACKAGE_ROOT);
 }
 
 function validateRegisteredModels(ctx: ExtensionContext, nextConfig: ModelFallbackConfig): void {
   const targets = [
     ...nextConfig.rules.map(rule => rule.fallback),
-    ...(nextConfig.auto ? [nextConfig.auto.primary] : []),
+    ...(nextConfig.auto ? [nextConfig.auto.primary, ...(nextConfig.auto.fallbacks ?? [])] : []),
     ...(nextConfig.weeklyBudget ? [...nextConfig.weeklyBudget.matchModels, nextConfig.weeklyBudget.fallback] : []),
     ...(nextConfig.localModel ? [nextConfig.localModel] : []),
   ];
@@ -580,6 +618,7 @@ function formatStatus(
   originalModelKey?: string,
   reason?: string,
 ): string {
+  const chain = autoChain(config);
   return [
     `Model fallback: ${config.enabled ? "enabled" : "disabled"}`,
     `Auto retry: ${autoRetryEnabled(config) ? "enabled" : "disabled"}`,
@@ -587,6 +626,7 @@ function formatStatus(
     `State: ${statePath}`,
     `Rules: ${config.rules.length}`,
     ...(config.auto ? [`Auto primary: ${modelRefKey(config.auto.primary)}`] : []),
+    ...(chain ? [`Auto order: ${chain.map(modelRefKey).join(" -> ")}`] : []),
     ...(config.thinkingLevel ? [`Thinking: ${config.thinkingLevel}`] : []),
     ...(config.weeklyBudget ? [`Weekly budget: ${config.weeklyBudget.minRemainingPercent}% floor${config.weeklyBudget.pace ? ", paced" : ""}`] : []),
     ...(config.localModel ? [`Local delegation: ${modelRefKey(config.localModel)}`] : []),
@@ -604,7 +644,7 @@ function summarizeConfig(config: ModelFallbackConfig, warnings: RuleWarning[]): 
     `enabled: ${config.enabled}`,
     `autoRetry: ${autoRetryEnabled(config)}`,
     `thinkingLevel: ${config.thinkingLevel ?? "inherit"}`,
-    `auto: ${config.auto ? modelRefKey(config.auto.primary) : "not configured"}`,
+    `auto: ${config.auto ? [config.auto.primary, ...(config.auto.fallbacks ?? [])].map(modelRefKey).join(" -> ") : "not configured"}`,
     `weeklyBudget: ${config.weeklyBudget ? JSON.stringify(config.weeklyBudget) : "not configured"}`,
     `localModel: ${config.localModel ? modelRefKey(config.localModel) : "not configured"}`,
     ...config.rules.map((rule) => `${rule.name ?? "rule"}: ${rule.matchProviders?.join(",") ?? "models"} -> ${modelRefKey(rule.fallback)}`),

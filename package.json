@@ -7,7 +7,7 @@
     "pi-obs",
     "pi-gui",
     "pi-voicemode",
-    "pi-model-fallback",
+    "automodel",
     "pi-web-access"
   ],
   "scripts": {

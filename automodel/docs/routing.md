@@ -1,6 +1,6 @@
-# Budget-aware Auto and local delegation
+# Automodel
 
-Use strong models without burning the weekly allowance unexpectedly. Select `pi-tools/auto`; Pi records the physical model used for each answer while keeping Auto selected.
+Use strong models without burning the weekly allowance unexpectedly. Select `pi-tools/automodel`; Pi records the physical model used for each answer while keeping Auto selected.
 
 Requires Pi 1.5 or newer. This is the private workspace fork of [pi-model-fallback](https://github.com/eiei114/pi-model-fallback), not its npm package. See [UPSTREAM.md](../UPSTREAM.md) for provenance and [LICENSE](../LICENSE).
 
@@ -11,7 +11,7 @@ From a checkout of `leostera/pi-tools`:
 ```sh
 npm ci --ignore-scripts
 pi remove npm:pi-model-fallback
-pi install ./pi-model-fallback
+pi install ./automodel
 ```
 
 Run `/reload` in existing sessions. Do not load both forks: they register the same commands and configuration tool.
@@ -29,7 +29,12 @@ This example retains Opus → Grok → Astra on provider failures and guards Ast
   "autoRetry": true,
   "thinkingLevel": "high",
   "auto": {
-    "primary": { "provider": "anthropic", "model": "claude-opus-5-5" }
+    "primary": { "provider": "anthropic", "model": "claude-opus-5-5" },
+    "fallbacks": [
+      { "provider": "xai", "model": "grok-4.7" },
+      { "provider": "openai-codex", "model": "gpt-6.2-astra" },
+      { "provider": "openai-codex", "model": "gpt-6.1-sol" }
+    ]
   },
   "weeklyBudget": {
     "matchModels": [
@@ -60,7 +65,11 @@ This example retains Opus → Grok → Astra on provider failures and guards Ast
 }
 ```
 
-Select Auto with `/model`, searching for `pi-tools/auto`. To prefer Astra immediately, change `auto.primary` to `openai-codex/gpt-6.2-astra`; the other rules still apply to their named models. Rules can also give Sol an out-of-provider fallback if its shared allowance is exhausted.
+Select Auto with `/model`, searching for `pi-tools/automodel`. Its bottom-right footer always shows `(auto:<physical-provider>) <physical-model>`, including when only one provider is available. It updates at dispatch, not after the answer finishes. Before the first dispatch it shows the configured primary; resumed sessions show the most recent physical model. Narrow terminals prioritize the label over token statistics; extremely narrow labels are truncated to fit. Switching away from Auto restores Pi’s built-in footer.
+
+With `auto.fallbacks` present, Auto tries the explicit primary-plus-fallback order until a model succeeds or every eligible target has failed. It skips missing models, providers without configured authentication, active cooldowns, and budget-blocked models. Every provider error can advance the chain, including authorization errors or opaque SDK failures; cancellation does not. Tool follow-ups and Pi’s own retries stay on the current route unless policy requires a downgrade. Each physical target is attempted at most once per run **after Pi’s own retries**; the final provider failure remains visible when exhausted. Duplicate targets are rejected. Auto never enumerates the whole model catalog. An empty `fallbacks` array means primary only (plus any explicitly configured budget downgrade). Without this field, existing status/reason-based error rules remain authoritative.
+
+To prefer Astra immediately, set `auto.primary` to `openai-codex/gpt-6.2-astra` and `auto.fallbacks` to `[{"provider":"openai-codex","model":"gpt-6.1-sol"}]`; the physical-model rules still apply to their named models. Add an out-of-provider model to `auto.fallbacks` if it should be tried when Sol's shared allowance is exhausted. Physical selections can use a corresponding error rule.
 
 ### What protects the weekly budget?
 

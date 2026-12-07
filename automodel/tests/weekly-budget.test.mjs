@@ -30,6 +30,9 @@ test("routing config round-trips alongside the upstream schema", () => {
   }
   assert.throws(() => validateConfigShape({ ...input, thinkingLevel: "super" }), /thinkingLevel/);
   assert.throws(() => validateConfigShape({ ...input, auto: [] }), /auto/);
+  assert.throws(() => validateConfigShape({ ...input, auto: { primary: source, fallbacks: [source] } }), /distinct/);
+  assert.throws(() => validateConfigShape({ ...input, auto: { primary: source, fallbacks: "bad" } }), /array/);
+  assert.deepEqual(validateConfigShape({ ...input, auto: { primary: source, fallbacks: [fallback] } }).auto.fallbacks, [fallback]);
 });
 
 test("weekly window is selected by duration, not position; other pools are ignored", () => {
