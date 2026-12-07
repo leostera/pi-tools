@@ -306,8 +306,9 @@ cases.push(await runIsolatedCase("error_path", { version: 2, enabled: true, rule
   const agentDir = makeAgentDir();
   try {
     writeConfig(agentDir, validConfig());
-    const first = await runPi({ agentDir, commands: [{ id: "reload-first", message: "/model-fallback:status" }] });
-    const second = await runPi({ agentDir, commands: [
+    // Do not let discovery order choose the newly registered, keyless Auto model.
+    const first = await runPi({ agentDir, initialModel: true, commands: [{ id: "reload-first", message: "/model-fallback:status" }] });
+    const second = await runPi({ agentDir, initialModel: true, commands: [
       { id: "reload-status", message: "/model-fallback:status" },
       { id: "reload-feature", message: "/model-fallback:reset" },
     ] });

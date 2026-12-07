@@ -161,6 +161,19 @@ test("Auto honors chained persistent cooldowns on the next user request", async 
   assert.equal(h.session.model.id, "auto");
 });
 
+test("reset clears cooldowns without replacing the Auto selection", async (t) => {
+  const h = await fixture(t, { primary: opus });
+  h.providers[0].setResponses([failure(), fauxAssistantMessage("recovered primary")]);
+  h.providers[1].setResponses([fauxAssistantMessage("fallback")]);
+  await h.session.prompt("Fail over.");
+  const runner = h.session.extensionRunner;
+  await runner.getCommand("model-fallback:reset").handler("", runner.createCommandContext());
+  assert.equal(h.session.model.id, "auto");
+  await h.session.prompt("Try primary after reset.");
+  assert.equal(h.providers[0].state.callCount, 2);
+  assert.equal(h.session.messages.at(-1).model, "opus");
+});
+
 test("Auto terminates circular error rules without revisiting a failed model", async (t) => {
   const h = await fixture(t, { primary: opus, rules: [rule(opus, grok), rule(grok, opus)] });
   h.providers[0].setResponses([failure()]);
