@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext, ModelRouteRequest } from "@earendil-works/pi-coding-agent";
 import type { ModelFallbackConfig, ModelRef } from "./config.ts";
 import { modelRefKey } from "./config.ts";
-import { budgetLabel, budgetRoute } from "./budget-routing.ts";
+import { budgetRoute } from "./budget-routing.ts";
 import type { OpenAIUsage } from "./openai-usage.ts";
 import { findActiveStateEntry, shouldProbeRecovery, type FallbackState } from "./state.ts";
 import { DEFAULT_RECOVERY_PROBE_MS } from "./cooldown.ts";
@@ -57,7 +57,6 @@ export function registerAutoRouter(pi: ExtensionAPI, dependencies: Dependencies)
         if (!next) throw new Error("Auto exhausted all eligible configured models/providers.");
         return next;
       };
-      let label: string | undefined;
       for (;;) {
         const key = modelRefKey(candidate);
         if (seen.has(key)) {
@@ -86,7 +85,6 @@ export function registerAutoRouter(pi: ExtensionAPI, dependencies: Dependencies)
           }
         }
         const budget = await budgetRoute(candidate, config, dependencies.usage, ctx, request.signal);
-        label = budgetLabel(budget) || label;
         if (sameModel(candidate, budget.target)) break;
         // A budget fallback can have its own error cooldown; resolve both policies together.
         candidate = budget.target;
@@ -96,7 +94,6 @@ export function registerAutoRouter(pi: ExtensionAPI, dependencies: Dependencies)
       if (!model || model.api === "pi-virtual") throw new Error(`Auto target must be a registered physical model: ${modelRefKey(target)}`);
       request.signal?.throwIfAborted();
       if (request.reason !== "direct") dependencies.dispatched(target, ctx);
-      ctx.ui.setStatus("model-budget", label);
       const current = request.state;
       return {
         model, thinkingLevel: config.thinkingLevel ?? request.thinkingLevel,

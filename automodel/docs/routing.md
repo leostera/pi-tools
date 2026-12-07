@@ -88,7 +88,7 @@ The adapter reads the **default Codex weekly pool** using Pi's subscription cred
 
 ### Inspect and control
 
-- `/model-fallback:budget` refreshes allowance and explains the floor/pace decision.
+- `/model-fallback:budget` refreshes allowance and explains the floor/pace decision on demand. Weekly allowance details are not pinned in the footer; budget routing still applies silently to Auto.
 - `/model-fallback:status` shows configuration, reasoning, local delegation, and cooldowns.
 - `/model-fallback:clear [provider/model]` clears error cooldowns without changing selection.
 - `/model-fallback:reset` clears error cooldowns; Auto stays selected and re-evaluates its primary.

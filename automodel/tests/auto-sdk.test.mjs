@@ -71,7 +71,8 @@ async function fixture(t, { primary = astra, fallbacks, physical = false, used =
   const { session } = await createAgentSession({ cwd: sandbox, agentDir: sandbox, modelRuntime: runtime, model: source,
     thinkingLevel: "high", settingsManager: settings, sessionManager: manager, resourceLoader: loader,
     tools: [...customTools.map(tool => tool.name), ...(localEnabled ? ["local_task"] : [])], customTools });
-  const errors = [], notifications = [], footerFrames = [];
+  const errors = [], notifications = [], footerFrames = [], statusUpdates = [];
+  const statuses = new Map([["model-budget", "Legacy weekly allowance banner"]]);
   let footer;
   await session.bindExtensions({ mode: "tui", uiContext: {
     onTerminalInput() { return () => {}; },
@@ -80,11 +81,16 @@ async function fixture(t, { primary = astra, fallbacks, physical = false, used =
       footer = factory?.({ requestRender() { footerFrames.push(footer.render(160)[1]); } },
         { fg(_color, text) { return text; } }, {
           onBranchChange() { return () => {}; }, getGitBranch() { return "main"; },
-          getExtensionStatuses() { return new Map(); }, getAvailableProviderCount() { return 1; },
+          getExtensionStatuses() { return statuses; }, getAvailableProviderCount() { return 1; },
         });
       if (footer) footerFrames.push(footer.render(160)[1]);
     },
-    notify(message) { notifications.push(message); }, setStatus() {},
+    notify(message) { notifications.push(message); },
+    setStatus(key, value) {
+      statusUpdates.push({ key, value });
+      if (value === undefined) statuses.delete(key);
+      else statuses.set(key, value);
+    },
   }, onError: error => errors.push(error) });
   if (!physical) {
     const auto = runtime.getModel("pi-tools", "automodel");
@@ -97,7 +103,7 @@ async function fixture(t, { primary = astra, fallbacks, physical = false, used =
     session.dispose();
     assert.deepEqual(errors, []);
   });
-  return { session, runtime, manager, config, providers, notifications, footerFrames, root,
+  return { session, runtime, manager, config, providers, notifications, footerFrames, statusUpdates, statuses, root,
     get footer() { return footer; },
     setUsed(value) { observedUsed = value; }, get usageCalls() { return usageCalls; } };
 }
@@ -126,6 +132,24 @@ test("real SDK downgrades before inference when allowance is below the floor", a
   assert.equal(h.session.model.id, "automodel");
   assert.equal(h.session.messages.at(-1).model, "sol");
   assert.equal(h.providers[2].state.callCount, 1);
+});
+
+test("weekly allowance stays out of persistent status, with details available on demand", async t => {
+  for (const physical of [false, true]) {
+    await t.test(physical ? "physical guard" : "Auto dispatch", async t => {
+      const h = await fixture(t, { used: 70, physical });
+      assert.equal(h.statuses.has("model-budget"), false, "startup clears the old persistent banner");
+      h.providers[2].setResponses([fauxAssistantMessage("budget protected")]);
+      await h.session.prompt("Keep protecting the allowance without a permanent message.");
+      assert.equal(h.session.messages.at(-1).model, "sol");
+      assert.equal(h.statuses.has("model-budget"), false);
+      assert.deepEqual(h.statusUpdates.filter(update => update.key === "model-budget"), [{ key: "model-budget", value: undefined }]);
+      const runner = h.session.extensionRunner;
+      await runner.getCommand("model-fallback:budget").handler("", runner.createCommandContext());
+      assert.match(h.notifications.at(-1), /% left; need .*%; reset/);
+      assert.equal(h.statuses.has("model-budget"), false, "the explicit command does not pin its result");
+    });
+  }
 });
 
 test("unknown quota chooses Sol, not optimistic Astra", async (t) => {

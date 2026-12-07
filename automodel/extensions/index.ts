@@ -95,6 +95,8 @@ export default function modelFallback(pi: ExtensionAPI) {
   }
 
   pi.on("session_start", async (_event, ctx) => {
+    // Clear the persistent allowance banner left by earlier versions; details are on demand.
+    ctx.ui.setStatus("model-budget", undefined);
     removeTerminalListener?.();
     if (ctx.mode === "tui") {
       removeTerminalListener = ctx.ui.onTerminalInput((data) => {
@@ -313,7 +315,6 @@ export default function modelFallback(pi: ExtensionAPI) {
     try {
       const route = await budgetRoute(source, config, usage, ctx, ctx.signal);
       if (cancelled || generation !== currentGeneration) return;
-      ctx.ui.setStatus("model-budget", budgetLabel(route) || undefined);
       if (sameModel(source, route.target)) return;
       const target = ctx.modelRegistry.find(route.target.provider, route.target.model);
       if (!target || target.api === "pi-virtual" || !(await pi.setModel(target))) {
