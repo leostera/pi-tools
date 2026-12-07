@@ -4,6 +4,12 @@ A monorepo/workspace for Pi extensions and tools.
 
 ## Extensions
 
+### `pi-web-access`
+
+Search the web, check sources, fetch content, and retrieve stored results using the same tools and `web-search.json` configuration as upstream, maintained as a local workspace fork.
+
+See [installation and migration](pi-web-access/FORK.md).
+
 ### `pi-model-fallback`
 
 Budget-aware **Auto** routing: preserve weekly OpenAI allowance, keep strong-model failure chains, and optionally delegate bounded text tasks to vLLM or LM Studio without giving the local model tools or conversation history.
