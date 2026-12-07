@@ -4,6 +4,12 @@ A monorepo/workspace for Pi extensions and tools.
 
 ## Extensions
 
+### `pi-model-fallback`
+
+Budget-aware **Auto** routing: preserve weekly OpenAI allowance, keep strong-model failure chains, and optionally delegate bounded text tasks to vLLM or LM Studio without giving the local model tools or conversation history.
+
+See [the setup and routing guide](pi-model-fallback/docs/routing.md).
+
 ### `pi-tui`
 
 A pi.dev extension that lets Pi drive terminal/TUI applications via a managed PTY and a local web overlay.

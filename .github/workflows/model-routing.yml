@@ -1,0 +1,22 @@
+name: Model routing
+
+on:
+  push:
+    paths: ['pi-model-fallback/**', 'package.json', 'package-lock.json', '.github/workflows/model-routing.yml']
+  pull_request:
+    paths: ['pi-model-fallback/**', 'package.json', 'package-lock.json', '.github/workflows/model-routing.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run ci --workspace @leostera/pi-model-fallback

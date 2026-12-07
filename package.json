@@ -6,7 +6,8 @@
     "pi-tui",
     "pi-obs",
     "pi-gui",
-    "pi-voicemode"
+    "pi-voicemode",
+    "pi-model-fallback"
   ],
   "scripts": {
     "build": "npm --workspaces run build",
